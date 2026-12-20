@@ -48,3 +48,56 @@ describe('patient API auth contract', () => {
     );
   });
 });
+
+describe('patient self-service contract', () => {
+  afterEach(() => { globalThis.fetch = originalFetch; });
+
+  it('scopes profile and coverage requests to the selected clinic and patient relationship', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    globalThis.fetch = (async (input, init) => {
+      calls.push({ url: String(input), init });
+      const data = calls.length === 1 ? { patient: { patient_ref: 'ref/encoded', relationship: 'self', profile: { first_name: 'Test', last_name: 'Patient', street_address: null, town: null, city: null } } } : { insurance: [] };
+      return new Response(JSON.stringify({ success: true, statusCode: 200, message: 'ok', data }), { status: 200 });
+    }) as typeof fetch;
+
+    await api.getPatientProfile('patient-token', 23, 'ref/encoded');
+    await api.getInsurance('patient-token', 23, 'ref/encoded');
+
+    assert.equal(calls[0].url, 'https://patient-api.example.test/api/patient/v1/patients/ref%2Fencoded/profile');
+    assert.equal(calls[1].url, 'https://patient-api.example.test/api/patient/v1/patients/ref%2Fencoded/insurance');
+    for (const call of calls) {
+      const headers = call.init?.headers as Record<string, string>;
+      assert.equal(headers.Authorization, 'Bearer patient-token');
+      assert.equal(headers['X-Tenant-Id'], '23');
+      assert.equal(call.init?.credentials, 'omit');
+    }
+  });
+
+  it('limits profile writes to the allowed fields and records explicit consent text', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    globalThis.fetch = (async (input, init) => {
+      calls.push({ url: String(input), init });
+      const data = calls.length === 1 ? { patient: { patient_ref: 'patient-ref', relationship: 'guardian', profile: { first_name: 'Test', last_name: 'Dependent', street_address: '1 Main St', town: 'Town', city: 'City' } } } : { consent: { purpose: 'general', scope: 'non_essential', channel: 'email', status: 'granted', version: 1, text_version: 'patient-preferences-v1', captured_at: '2030-01-01T00:00:00Z' } };
+      return new Response(JSON.stringify({ success: true, statusCode: 200, message: 'ok', data }), { status: 200 });
+    }) as typeof fetch;
+
+    await api.updatePatientProfile('patient-token', 23, 'patient-ref', { street_address: '1 Main St', town: 'Town', city: 'City' });
+    await api.recordConsent('patient-token', 23, 'patient-ref', { purpose: 'general', scope: 'non_essential', channel: 'email', status: 'granted', text_version: 'patient-preferences-v1', acknowledged_text: 'Optional email updates.' });
+
+    assert.equal(calls[0].init?.method, 'PATCH');
+    assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { street_address: '1 Main St', town: 'Town', city: 'City' });
+    assert.equal(calls[1].init?.method, 'POST');
+    assert.equal(JSON.parse(String(calls[1].init?.body)).acknowledged_text, 'Optional email updates.');
+  });
+
+  it('requests verification with only the disclosed appointment contact events', async () => {
+    let sent: unknown;
+    globalThis.fetch = (async (_input, init) => {
+      sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ success: true, statusCode: 202, message: 'pending', data: { contact: { id: 7, channel: 'email', status: 'pending_verification' } } }), { status: 202 });
+    }) as typeof fetch;
+    const result = await api.requestContactVerification('patient-token', 23, 'patient-ref', 'email', 'person@example.test');
+    assert.deepEqual(sent, { channel: 'email', address: 'person@example.test', authorized_events: ['appointment.confirmed', 'appointment.reminder'] });
+    assert.equal(result.contact.status, 'pending_verification');
+  });
+});
