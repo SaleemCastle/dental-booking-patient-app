@@ -7,6 +7,30 @@ export type LinkedPatient = {
   last_name: string;
 };
 
+export type PatientProfile = {
+  patient_ref: string;
+  relationship: 'self' | 'guardian';
+  profile: { first_name: string; last_name: string; street_address: string | null; town: string | null; city: string | null };
+};
+export type InsuranceSummary = {
+  insurer_name: string | null;
+  provider_information_status: 'unverified_name' | 'catalog_reference';
+  coverage_priority: number;
+  active: boolean;
+  effective_date: string | null;
+  expiry_date: string | null;
+  verification: { outcome: string; checked_at: string } | null;
+};
+export type PatientConsent = {
+  purpose: 'transactional' | 'clinical' | 'general';
+  scope: 'appointments' | 'billing' | 'payment_receipts' | 'follow_up' | 'non_essential';
+  channel: 'in_app' | 'email' | 'sms';
+  status: 'granted' | 'declined' | 'withdrawn' | 'revoked';
+  version: number;
+  text_version: string;
+  captured_at: string | null;
+};
+
 const API_BASE_URL = process.env.EXPO_PUBLIC_PATIENT_API_URL?.replace(/\/$/, '');
 
 export class ApiError extends Error {
@@ -76,4 +100,35 @@ export async function listPatients(token: string, clinicId: number) {
 
 export async function requestRecovery(email: string) {
   return request<unknown>('/api/patient/v1/auth/password-reset', { method: 'POST', body: JSON.stringify({ email }) });
+}
+
+function patientPath(patientRef: string, resource: string) {
+  return `/api/patient/v1/patients/${encodeURIComponent(patientRef)}/${resource}`;
+}
+
+export async function getPatientProfile(token: string, clinicId: number, patientRef: string) {
+  return request<{ patient: PatientProfile }>(patientPath(patientRef, 'profile'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function updatePatientProfile(token: string, clinicId: number, patientRef: string, fields: Partial<Pick<PatientProfile['profile'], 'street_address' | 'town' | 'city'>>) {
+  return request<{ patient: PatientProfile }>(patientPath(patientRef, 'profile'), { method: 'PATCH', headers: { 'X-Tenant-Id': String(clinicId) }, body: JSON.stringify(fields) }, token);
+}
+
+export async function getInsurance(token: string, clinicId: number, patientRef: string) {
+  return request<{ insurance: InsuranceSummary[] }>(patientPath(patientRef, 'insurance'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function getConsents(token: string, clinicId: number, patientRef: string) {
+  return request<{ consents: PatientConsent[] }>(patientPath(patientRef, 'consents'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function recordConsent(token: string, clinicId: number, patientRef: string, consent: Pick<PatientConsent, 'purpose' | 'scope' | 'channel' | 'status'> & { text_version: string; acknowledged_text: string }) {
+  return request<{ consent: PatientConsent }>(patientPath(patientRef, 'consents'), { method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) }, body: JSON.stringify(consent) }, token);
+}
+
+export async function requestContactVerification(token: string, clinicId: number, patientRef: string, channel: 'email' | 'sms', address: string) {
+  return request<{ contact: { id: number; channel: 'email' | 'sms'; status: 'pending_verification' } }>(patientPath(patientRef, 'contact-verification-requests'), {
+    method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) },
+    body: JSON.stringify({ channel, address: address.trim(), authorized_events: ['appointment.confirmed', 'appointment.reminder'] }),
+  }, token);
 }
