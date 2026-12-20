@@ -100,4 +100,30 @@ describe('patient self-service contract', () => {
     assert.deepEqual(sent, { channel: 'email', address: 'person@example.test', authorized_events: ['appointment.confirmed', 'appointment.reminder'] });
     assert.equal(result.contact.status, 'pending_verification');
   });
+
+  it('submits patient-scoped appointment requests without treating them as confirmed bookings', async () => {
+    let sent: unknown; let requestInit: RequestInit | undefined;
+    globalThis.fetch = (async (_input, init) => {
+      requestInit = init; sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ success: true, statusCode: 202, message: 'pending', data: { request: { request_ref: 'synthetic-request', kind: 'booking', status: 'pending', requested_at: '2030-01-01T17:30:00.000Z' } } }), { status: 202 });
+    }) as typeof fetch;
+    const result = await api.submitAppointmentRequest('patient-token', 23, 'patient-ref', { kind: 'booking', preferred_dentist_id: 5, requested_at: '2030-01-01T17:30:00.000Z' });
+    assert.deepEqual(sent, { kind: 'booking', preferred_dentist_id: 5, requested_at: '2030-01-01T17:30:00.000Z' });
+    assert.equal((requestInit?.headers as Record<string,string>)['X-Tenant-Id'], '23');
+    assert.equal(result.request.status, 'pending');
+  });
+});
+
+describe('Jamaica appointment timezone', () => {
+  it('converts the requested Jamaica wall time to the matching UTC instant', async () => {
+    const time = await import('../src/utils/jamaicaTime');
+    assert.equal(time.toJamaicaIso('2030-01-01', '12:30'), '2030-01-01T17:30:00.000Z');
+    assert.match(time.formatJamaicaDateTime('2030-01-01T17:30:00.000Z'), /12:30/);
+  });
+
+  it('rejects malformed local date or time values', async () => {
+    const time = await import('../src/utils/jamaicaTime');
+    assert.throws(() => time.toJamaicaIso('2030-02-30', '10:00'), /valid date and time/);
+    assert.throws(() => time.toJamaicaIso('2030-02-01', '25:00'), /valid date and time/);
+  });
 });

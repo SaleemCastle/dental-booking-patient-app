@@ -13,6 +13,7 @@ export default function PatientHome() {
       <Pressable accessibilityRole="button" onPress={() => target('/(patient)/profile')} style={s.item}><View><Text style={s.itemTitle}>Profile</Text><Text style={s.itemCopy}>Review address details and request a contact change</Text></View><Text style={s.chevron}>›</Text></Pressable>
       <Pressable accessibilityRole="button" onPress={() => target('/(patient)/insurance')} style={s.item}><View><Text style={s.itemTitle}>Insurance coverage</Text><Text style={s.itemCopy}>Read coverage information shared by your clinic</Text></View><Text style={s.chevron}>›</Text></Pressable>
       <Pressable accessibilityRole="button" onPress={() => target('/(patient)/preferences')} style={s.item}><View><Text style={s.itemTitle}>Consent & preferences</Text><Text style={s.itemCopy}>Review optional communication choices</Text></View><Text style={s.chevron}>›</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/(patient)/appointments', params })} style={s.item}><View><Text style={s.itemTitle}>Appointments</Text><Text style={s.itemCopy}>View visits and send requests to your clinic</Text></View><Text style={s.chevron}>›</Text></Pressable>
     </View>
     <Pressable accessibilityRole="button" onPress={() => router.replace('/(patient)/clinic-select')} style={s.switch}><Text style={s.switchText}>Switch patient or clinic</Text></Pressable>
     <Pressable accessibilityRole="button" onPress={() => void logout()} style={s.logout}><Text style={s.logoutText}>Sign out</Text></Pressable>
