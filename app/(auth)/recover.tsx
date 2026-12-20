@@ -1,0 +1,9 @@
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { requestRecovery } from '@/src/api/client';
+export default function RecoverScreen() {
+ const [email,setEmail]=useState(''); const [busy,setBusy]=useState(false); const [sent,setSent]=useState(false); const [error,setError]=useState('');
+ const submit=async()=>{if(!email.trim())return;setBusy(true);setError('');try{await requestRecovery(email.trim());setSent(true);}catch{setError('We could not submit the request. Please try again later.');}finally{setBusy(false);}};
+ return <View style={s.page}><Text accessibilityRole="header" style={s.title}>Recover your account</Text><Text style={s.copy}>If an account can receive recovery instructions, your clinic will send them when delivery is configured.</Text><TextInput accessibilityLabel="Email address" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} style={s.input}/>{error?<Text accessibilityRole="alert" style={s.error}>{error}</Text>:null}{sent?<Text accessibilityRole="alert" style={s.copy}>If the request can be processed, instructions will be sent.</Text>:<Pressable accessibilityRole="button" onPress={submit} disabled={busy} style={s.button}>{busy?<ActivityIndicator color="#fff"/>:<Text style={s.buttonText}>Request recovery</Text>}</Pressable>}</View>
+}
+const s=StyleSheet.create({page:{flex:1,justifyContent:'center',padding:24,backgroundColor:'#f7f8fb'},title:{fontSize:28,fontWeight:'700',color:'#18233a'},copy:{fontSize:16,lineHeight:23,color:'#526078',marginVertical:18},input:{height:52,borderWidth:1,borderColor:'#ccd3df',borderRadius:12,paddingHorizontal:14,backgroundColor:'#fff',marginBottom:18},button:{height:52,borderRadius:12,backgroundColor:'#176b87',justifyContent:'center',alignItems:'center'},buttonText:{color:'#fff',fontWeight:'700'},error:{color:'#a32222'}});

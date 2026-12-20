@@ -1,0 +1,63 @@
+export type ApiEnvelope<T> = { success: boolean; statusCode: number; message: string; data: T; meta?: unknown };
+export type SessionPayload = { token: string; session?: { id?: string; expires_at?: string }; principal?: { id: string; email?: string }; relationships?: unknown[] };
+
+const API_BASE_URL = process.env.EXPO_PUBLIC_PATIENT_API_URL?.replace(/\/$/, '');
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); this.name = 'ApiError'; }
+}
+
+export async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+  if (!API_BASE_URL) throw new Error('Patient API is not configured.');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      signal: init.signal ?? controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
+    });
+    const body = await response.json().catch(() => null) as ApiEnvelope<T> | null;
+    if (!response.ok) {
+      const message = response.status === 401 ? 'Your credentials are invalid or your session has expired.' : 'We could not complete that request.';
+      throw new ApiError(message, response.status);
+    }
+    if (!body || body.success !== true || !('data' in body)) throw new ApiError('The server response was invalid.', response.status);
+    return body.data;
+  } finally { clearTimeout(timeout); }
+}
+
+export async function signIn(email: string, password: string, deviceName: string) {
+  return request<SessionPayload>('/api/patient/v1/auth/sessions', { method: 'POST', body: JSON.stringify({ email, password, device_name: deviceName }) });
+}
+
+export async function claimInvitation(token: string, password: string, confirmation: string) {
+  return request<SessionPayload>('/api/patient/v1/auth/enrollment/claim', {
+    method: 'POST', body: JSON.stringify({ token, password, password_confirmation: confirmation, device_name: 'Patient app' }),
+  });
+}
+
+export async function rotateSession(token: string) {
+  return request<SessionPayload>('/api/patient/v1/auth/sessions/rotate', { method: 'POST', body: '{}' }, token);
+}
+
+export async function revokeCurrentSession(token: string) {
+  return request<unknown>('/api/patient/v1/auth/sessions/current', { method: 'DELETE' }, token);
+}
+
+export async function listClinics(token: string) {
+  return request<{ clinics: { id: number; name: string }[] }>('/api/patient/v1/clinics', {}, token);
+}
+
+export async function listPatients(token: string, clinicId: number) {
+  return request<{ patients: { patient_ref: string; relationship: 'self' | 'guardian'; display_name: string }[] }>('/api/patient/v1/patients', { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function requestRecovery(email: string) {
+  return request<unknown>('/api/patient/v1/auth/password-reset', { method: 'POST', body: JSON.stringify({ email }) });
+}
