@@ -1,5 +1,11 @@
 export type ApiEnvelope<T> = { success: boolean; statusCode: number; message: string; data: T; meta?: unknown };
-export type SessionPayload = { token: string; session?: { id?: string; expires_at?: string }; principal?: { id: string; email?: string }; relationships?: unknown[] };
+export type SessionPayload = { token: string; expiresAt: string };
+export type LinkedPatient = {
+  patient_ref: string;
+  relationship_type: 'self' | 'guardian';
+  first_name: string;
+  last_name: string;
+};
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_PATIENT_API_URL?.replace(/\/$/, '');
 
@@ -14,6 +20,7 @@ export async function request<T>(path: string, init: RequestInit = {}, token?: s
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
+      credentials: 'omit',
       signal: init.signal ?? controller.signal,
       headers: {
         Accept: 'application/json',
@@ -32,18 +39,27 @@ export async function request<T>(path: string, init: RequestInit = {}, token?: s
   } finally { clearTimeout(timeout); }
 }
 
+async function requestSession(path: string, init: RequestInit, token?: string): Promise<SessionPayload> {
+  const data = await request<{ access_token?: unknown; expires_at?: unknown }>(path, init, token);
+  if (typeof data?.access_token !== 'string' || !data.access_token.trim() ||
+      typeof data.expires_at !== 'string' || !Number.isFinite(Date.parse(data.expires_at))) {
+    throw new Error('The server returned an invalid session.');
+  }
+  return { token: data.access_token, expiresAt: data.expires_at };
+}
+
 export async function signIn(email: string, password: string, deviceName: string) {
-  return request<SessionPayload>('/api/patient/v1/auth/sessions', { method: 'POST', body: JSON.stringify({ email, password, device_name: deviceName }) });
+  return requestSession('/api/patient/v1/auth/sessions', { method: 'POST', body: JSON.stringify({ email, password, device_name: deviceName }) });
 }
 
 export async function claimInvitation(token: string, password: string, confirmation: string) {
-  return request<SessionPayload>('/api/patient/v1/auth/enrollment/claim', {
+  return requestSession('/api/patient/v1/auth/enrollment/claim', {
     method: 'POST', body: JSON.stringify({ token, password, password_confirmation: confirmation, device_name: 'Patient app' }),
   });
 }
 
 export async function rotateSession(token: string) {
-  return request<SessionPayload>('/api/patient/v1/auth/sessions/rotate', { method: 'POST', body: '{}' }, token);
+  return requestSession('/api/patient/v1/auth/sessions/rotate', { method: 'POST', body: '{}' }, token);
 }
 
 export async function revokeCurrentSession(token: string) {
@@ -55,7 +71,7 @@ export async function listClinics(token: string) {
 }
 
 export async function listPatients(token: string, clinicId: number) {
-  return request<{ patients: { patient_ref: string; relationship: 'self' | 'guardian'; display_name: string }[] }>('/api/patient/v1/patients', { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+  return request<{ patients: LinkedPatient[] }>('/api/patient/v1/patients', { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
 }
 
 export async function requestRecovery(email: string) {
