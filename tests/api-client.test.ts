@@ -134,6 +134,54 @@ describe('patient self-service contract', () => {
   });
 });
 
+describe('patient clinical content contract', () => {
+  afterEach(() => { globalThis.fetch = originalFetch; });
+  it('uses patient scoped APIs and sends versioned consent with intake responses only', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    globalThis.fetch = (async (input, init) => {
+      calls.push({ url: String(input), init });
+      const data = calls.length === 1 ? { treatment_plans: [] } : calls.length === 2 ? { form: { form_version: 'patient-intake-v1', consent_version: 'patient-intake-consent-v1', consent_text: 'Consent text', fields: [] } } : calls.length === 3 ? { intake_submissions: [] } : { submission: { submission_ref: 'synthetic-submission', form_version: 'patient-intake-v1', consent_version: 'patient-intake-consent-v1', consented_at: null, submitted_at: null, responses: { allergies: ['synthetic'] } } };
+      return new Response(JSON.stringify({ success: true, statusCode: 200, message: 'ok', data }), { status: 200 });
+    }) as typeof fetch;
+    await api.getPatientTreatmentPlans('patient-token', 23, 'patient-ref');
+    await api.getPatientIntakeForm('patient-token', 23, 'patient-ref');
+    await api.getPatientIntakeHistory('patient-token', 23, 'patient-ref');
+    await api.submitPatientIntake('patient-token', 23, 'patient-ref', { consent_version: 'patient-intake-consent-v1', consent_acknowledged: true, idempotency_key: 'intake-1', responses: { allergies: ['synthetic'] } });
+    assert.match(calls[0].url, /patient-ref\/treatment-plans$/);
+    assert.match(calls[1].url, /patient-ref\/intake\/form$/);
+    assert.match(calls[2].url, /patient-ref\/intake\/submissions$/);
+    assert.equal(calls[3].init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(calls[3].init?.body)), { consent_version: 'patient-intake-consent-v1', consent_acknowledged: true, idempotency_key: 'intake-1', responses: { allergies: ['synthetic'] } });
+    for (const call of calls) assert.equal((call.init?.headers as Record<string,string>)['X-Tenant-Id'], '23');
+  });
+
+  it('downloads only short lived same-origin documents with patient bearer and clinic scope', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    globalThis.fetch = (async (input, init) => {
+      calls.push({ url: String(input), init });
+      if (calls.length === 1) return new Response(JSON.stringify({ success: true, statusCode: 200, message: 'ok', data: { download: { url: 'https://patient-api.example.test/signed/file?signature=synthetic', expires_at: '2030-01-01T00:00:00Z' } } }), { status: 200 });
+      return new Response(new Uint8Array([37, 80, 68, 70]), { status: 200, headers: { 'Content-Type': 'application/pdf' } });
+    }) as typeof fetch;
+    const downloaded = await api.downloadPatientDocument('patient-token', 23, 'patient-ref', 'grant-ref');
+    assert.equal(calls[0].url, 'https://patient-api.example.test/api/patient/v1/patients/patient-ref/documents/grant-ref/download-link');
+    assert.match(calls[1].url, /\/signed\/file\?signature=synthetic$/);
+    assert.equal((calls[1].init?.headers as Record<string,string>).Authorization, 'Bearer patient-token');
+    assert.equal((calls[1].init?.headers as Record<string,string>)['X-Tenant-Id'], '23');
+    assert.equal(downloaded.mimeType, 'application/pdf');
+    assert.deepEqual([...downloaded.bytes], [37, 80, 68, 70]);
+  });
+
+  it('does not forward patient credentials to a document URL on another origin', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ success: true, statusCode: 200, message: 'ok', data: { download: { url: 'https://untrusted.example.test/file?signature=synthetic', expires_at: '2030-01-01T00:00:00Z' } } }), { status: 200 });
+    }) as typeof fetch;
+    await assert.rejects(api.downloadPatientDocument('patient-token', 23, 'patient-ref', 'grant-ref'), /does not match/);
+    assert.equal(calls, 1);
+  });
+});
+
 describe('Jamaica appointment timezone', () => {
   it('converts the requested Jamaica wall time to the matching UTC instant', async () => {
     const time = await import('../src/utils/jamaicaTime');
