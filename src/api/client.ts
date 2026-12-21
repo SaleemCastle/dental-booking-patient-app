@@ -30,6 +30,17 @@ export type PatientConsent = {
   text_version: string;
   captured_at: string | null;
 };
+export type PatientAppointment = {
+  appointment_id: number;
+  starts_at: string;
+  ends_at: string;
+  duration_minutes: number;
+  status: string;
+  practitioner: { name: string } | null;
+  service: string | null;
+};
+export type PatientPractitioner = { practitioner_id: number; name: string; specialization: string | null };
+export type PatientAppointmentRequest = { request_ref: string; kind: 'booking' | 'cancellation' | 'reschedule'; status: 'pending' | 'approved' | 'declined' | 'cancelled'; requested_at: string | null; created_at: string };
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_PATIENT_API_URL?.replace(/\/$/, '');
 
@@ -130,5 +141,32 @@ export async function requestContactVerification(token: string, clinicId: number
   return request<{ contact: { id: number; channel: 'email' | 'sms'; status: 'pending_verification' } }>(patientPath(patientRef, 'contact-verification-requests'), {
     method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) },
     body: JSON.stringify({ channel, address: address.trim(), authorized_events: ['appointment.confirmed', 'appointment.reminder'] }),
+  }, token);
+}
+
+export async function getPatientAppointments(token: string, clinicId: number, patientRef: string) {
+  return request<{ appointments: PatientAppointment[] }>(patientPath(patientRef, 'appointments'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function getPatientAppointment(token: string, clinicId: number, patientRef: string, appointmentId: number) {
+  return request<{ appointment: PatientAppointment }>(patientPath(patientRef, `appointments/${appointmentId}`), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function getPatientAppointmentRequests(token: string, clinicId: number, patientRef: string) {
+  return request<{ requests: PatientAppointmentRequest[] }>(patientPath(patientRef, 'appointment-requests'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function getPatientPractitioners(token: string, clinicId: number, patientRef: string) {
+  return request<{ practitioners: PatientPractitioner[] }>(patientPath(patientRef, 'practitioners'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export type AppointmentRequestInput =
+  | { kind: 'booking'; preferred_dentist_id: number; requested_at: string; patient_note?: string }
+  | { kind: 'cancellation'; appointment_id: number; patient_note?: string }
+  | { kind: 'reschedule'; appointment_id: number; requested_at: string; patient_note?: string };
+
+export async function submitAppointmentRequest(token: string, clinicId: number, patientRef: string, input: AppointmentRequestInput) {
+  return request<{ request: { request_ref: string; kind: AppointmentRequestInput['kind']; status: 'pending'; requested_at: string | null } }>(patientPath(patientRef, 'appointment-requests'), {
+    method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) }, body: JSON.stringify(input),
   }, token);
 }
