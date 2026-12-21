@@ -72,6 +72,10 @@ export type PatientInvoice = {
   items: { description: string; quantity: number; unit_price: string; line_total: string }[];
 };
 export type PatientReceipt = { receipt_number: string; invoice_number: string | null; amount: string; currency: string; paid_at: string | null };
+export type PatientTreatmentPlan = { publication_ref: string; version: number; published_at: string | null; title: string; status: string; items: { treatment: string; tooth_context: string | null; estimated_price: string | null; sequence: number; priority: string; status: string }[] };
+export type PatientIntakeForm = { form_version: string; consent_version: string; consent_text: string; fields: { name: string; type: string; required: boolean; max_length?: number; max_items?: number; item_max_length?: number }[] };
+export type PatientIntakeSubmission = { submission_ref: string; form_version: string; consent_version: string; consented_at: string | null; submitted_at: string | null; responses: Record<string, unknown> };
+export type PatientDocumentGrant = { document_ref: string; file_name: string; mime_type: string; size_bytes: number; expires_at: string };
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_PATIENT_API_URL?.replace(/\/$/, '');
 
@@ -232,4 +236,37 @@ export async function createPatientCheckout(token: string, clinicId: number, pat
   return request<{ checkout: { checkout_url: string | null; expires_at: string | null; status: string; amount: string; currency: string } }>(patientPath(patientRef, `invoices/${invoiceId}/checkout`), {
     method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) }, body: JSON.stringify({ idempotency_key: idempotencyKey }),
   }, token);
+}
+
+export async function getPatientTreatmentPlans(token: string, clinicId: number, patientRef: string) {
+  return request<{ treatment_plans: PatientTreatmentPlan[] }>(patientPath(patientRef, 'treatment-plans'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function getPatientIntakeForm(token: string, clinicId: number, patientRef: string) {
+  return request<{ form: PatientIntakeForm }>(patientPath(patientRef, 'intake/form'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function getPatientIntakeHistory(token: string, clinicId: number, patientRef: string) {
+  return request<{ intake_submissions: PatientIntakeSubmission[] }>(patientPath(patientRef, 'intake/submissions'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function submitPatientIntake(token: string, clinicId: number, patientRef: string, input: { consent_version: string; consent_acknowledged: true; idempotency_key: string; responses: Record<string, unknown> }) {
+  return request<{ submission: PatientIntakeSubmission }>(patientPath(patientRef, 'intake/submissions'), { method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) }, body: JSON.stringify(input) }, token);
+}
+
+export async function getPatientDocuments(token: string, clinicId: number, patientRef: string) {
+  return request<{ documents: PatientDocumentGrant[] }>(patientPath(patientRef, 'documents'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function downloadPatientDocument(token: string, clinicId: number, patientRef: string, grantRef: string) {
+  const linked = await request<{ download: { url: string; expires_at: string } }>(patientPath(patientRef, `documents/${encodeURIComponent(grantRef)}/download-link`), { method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) }, body: '{}' }, token);
+  if (!API_BASE_URL) throw new Error('Patient API is not configured.');
+  let url: URL;
+  try { url = new URL(linked.download.url); } catch { throw new Error('The download link is invalid.'); }
+  if (url.origin !== new URL(API_BASE_URL).origin) throw new Error('The download link does not match the configured patient API.');
+  const response = await fetch(url.toString(), { headers: { Accept: 'application/pdf, image/*', Authorization: `Bearer ${token}`, 'X-Tenant-Id': String(clinicId) }, credentials: 'omit' });
+  if (!response.ok) throw new ApiError('The document link is expired or unavailable.', response.status);
+  const mimeType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType)) throw new Error('This document format cannot be opened securely in the app.');
+  return { bytes: new Uint8Array(await response.arrayBuffer()), mimeType };
 }
