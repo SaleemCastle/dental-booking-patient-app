@@ -127,3 +127,34 @@ describe('Jamaica appointment timezone', () => {
     assert.throws(() => time.toJamaicaIso('2030-02-01', '25:00'), /valid date and time/);
   });
 });
+
+describe('patient conversation contract', () => {
+  afterEach(() => { globalThis.fetch = originalFetch; });
+
+  it('uses patient-scoped thread and message read routes', async () => {
+    const urls: string[] = [];
+    globalThis.fetch = (async (input) => {
+      urls.push(String(input));
+      const data = urls.length === 1 ? { threads: [] } : { messages: [] };
+      return new Response(JSON.stringify({ success: true, statusCode: 200, message: 'ok', data }), { status: 200 });
+    }) as typeof fetch;
+    await api.getPatientThreads('patient-token', 23, 'patient-ref');
+    await api.getPatientMessages('patient-token', 23, 'patient-ref', 7);
+    assert.equal(urls[0], 'https://patient-api.example.test/api/patient/v1/patients/patient-ref/conversations');
+    assert.equal(urls[1], 'https://patient-api.example.test/api/patient/v1/patients/patient-ref/conversations/7/messages');
+  });
+
+  it('sends only a message body and idempotency key to the authorized thread', async () => {
+    let sent: unknown; let requestInit: RequestInit | undefined; let url = '';
+    globalThis.fetch = (async (input, init) => {
+      url = String(input); requestInit = init; sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ success: true, statusCode: 201, message: 'sent', data: { message: { message_id: 8, from: 'you', body: 'Hello clinic', kind: 'message', reason: null, redacted: false, created_at: '2030-01-01T17:30:00Z' } } }), { status: 201 });
+    }) as typeof fetch;
+    const result = await api.sendPatientMessage('patient-token', 23, 'patient-ref', 7, ' Hello clinic ', 'patient-app-test-1');
+    assert.equal(url, 'https://patient-api.example.test/api/patient/v1/patients/patient-ref/conversations/7/messages');
+    assert.deepEqual(sent, { body: 'Hello clinic', idempotency_key: 'patient-app-test-1' });
+    assert.equal((requestInit?.headers as Record<string,string>).Authorization, 'Bearer patient-token');
+    assert.equal((requestInit?.headers as Record<string,string>)['X-Tenant-Id'], '23');
+    assert.equal(result.message.from, 'you');
+  });
+});
