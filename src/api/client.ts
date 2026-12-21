@@ -59,6 +59,19 @@ export type PatientConversationMessage = {
   redacted: boolean;
   created_at: string | null;
 };
+export type PatientInvoice = {
+  invoice_ref: number;
+  invoice_number: string;
+  amount_due: string;
+  amount_paid: string;
+  balance: string;
+  currency: string;
+  status: 'issued' | 'partially_paid' | 'paid';
+  issued_at: string | null;
+  due_date: string | null;
+  items: { description: string; quantity: number; unit_price: string; line_total: string }[];
+};
+export type PatientReceipt = { receipt_number: string; invoice_number: string | null; amount: string; currency: string; paid_at: string | null };
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_PATIENT_API_URL?.replace(/\/$/, '');
 
@@ -204,5 +217,19 @@ export async function getPatientMessages(token: string, clinicId: number, patien
 export async function sendPatientMessage(token: string, clinicId: number, patientRef: string, threadId: number, body: string, idempotencyKey: string) {
   return request<{ message: PatientConversationMessage }>(patientPath(patientRef, `conversations/${threadId}/messages`), {
     method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) }, body: JSON.stringify({ body: body.trim(), idempotency_key: idempotencyKey }),
+  }, token);
+}
+
+export async function getPatientInvoices(token: string, clinicId: number, patientRef: string) {
+  return request<{ invoices: PatientInvoice[] }>(patientPath(patientRef, 'invoices'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function getPatientReceipts(token: string, clinicId: number, patientRef: string) {
+  return request<{ receipts: PatientReceipt[] }>(patientPath(patientRef, 'receipts'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function createPatientCheckout(token: string, clinicId: number, patientRef: string, invoiceId: number, idempotencyKey: string) {
+  return request<{ checkout: { checkout_url: string | null; expires_at: string | null; status: string; amount: string; currency: string } }>(patientPath(patientRef, `invoices/${invoiceId}/checkout`), {
+    method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) }, body: JSON.stringify({ idempotency_key: idempotencyKey }),
   }, token);
 }
