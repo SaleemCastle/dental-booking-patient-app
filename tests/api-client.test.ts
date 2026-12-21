@@ -112,6 +112,26 @@ describe('patient self-service contract', () => {
     assert.equal((requestInit?.headers as Record<string,string>)['X-Tenant-Id'], '23');
     assert.equal(result.request.status, 'pending');
   });
+
+  it('reads patient billing under tenant scope and starts checkout without a client-selected amount', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    globalThis.fetch = (async (input, init) => {
+      calls.push({ url: String(input), init });
+      const data = calls.length === 1 ? { invoices: [{ invoice_ref: 73, invoice_number: 'INV-73', amount_due: '85.00', amount_paid: '0.00', balance: '85.00', currency: 'USD', status: 'issued', issued_at: null, due_date: null, items: [] }] }
+        : calls.length === 2 ? { receipts: [] }
+          : { checkout: { checkout_url: 'https://payments.example.test/session', expires_at: '2030-01-01T01:00:00Z', status: 'active', amount: '85.00', currency: 'USD' } };
+      return new Response(JSON.stringify({ success: true, statusCode: 200, message: 'ok', data }), { status: 200 });
+    }) as typeof fetch;
+    const invoiceData = await api.getPatientInvoices('patient-token', 23, 'patient-ref');
+    await api.getPatientReceipts('patient-token', 23, 'patient-ref');
+    const checkout = await api.createPatientCheckout('patient-token', 23, 'patient-ref', invoiceData.invoices[0].invoice_ref, 'checkout-73-1');
+    assert.equal(calls[0].url, 'https://patient-api.example.test/api/patient/v1/patients/patient-ref/invoices');
+    assert.equal(calls[1].url, 'https://patient-api.example.test/api/patient/v1/patients/patient-ref/receipts');
+    assert.equal(calls[2].url, 'https://patient-api.example.test/api/patient/v1/patients/patient-ref/invoices/73/checkout');
+    assert.deepEqual(JSON.parse(String(calls[2].init?.body)), { idempotency_key: 'checkout-73-1' });
+    assert.equal((calls[2].init?.headers as Record<string,string>)['X-Tenant-Id'], '23');
+    assert.equal(checkout.checkout.status, 'active');
+  });
 });
 
 describe('Jamaica appointment timezone', () => {
