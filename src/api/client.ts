@@ -41,6 +41,24 @@ export type PatientAppointment = {
 };
 export type PatientPractitioner = { practitioner_id: number; name: string; specialization: string | null };
 export type PatientAppointmentRequest = { request_ref: string; kind: 'booking' | 'cancellation' | 'reschedule'; status: 'pending' | 'approved' | 'declined' | 'cancelled'; requested_at: string | null; created_at: string };
+export type PatientConversationThread = {
+  thread_id: number;
+  subject: string;
+  use_case: string;
+  status: string;
+  staff: { name: string }[];
+  created_at: string | null;
+  last_activity_at: string | null;
+};
+export type PatientConversationMessage = {
+  message_id: number;
+  from: 'clinic' | 'you';
+  body: string | null;
+  kind: string;
+  reason: string | null;
+  redacted: boolean;
+  created_at: string | null;
+};
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_PATIENT_API_URL?.replace(/\/$/, '');
 
@@ -168,5 +186,23 @@ export type AppointmentRequestInput =
 export async function submitAppointmentRequest(token: string, clinicId: number, patientRef: string, input: AppointmentRequestInput) {
   return request<{ request: { request_ref: string; kind: AppointmentRequestInput['kind']; status: 'pending'; requested_at: string | null } }>(patientPath(patientRef, 'appointment-requests'), {
     method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) }, body: JSON.stringify(input),
+  }, token);
+}
+
+export async function getPatientThreads(token: string, clinicId: number, patientRef: string) {
+  return request<{ threads: PatientConversationThread[] }>(patientPath(patientRef, 'conversations'), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function getPatientThread(token: string, clinicId: number, patientRef: string, threadId: number) {
+  return request<{ thread: PatientConversationThread }>(patientPath(patientRef, `conversations/${threadId}`), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function getPatientMessages(token: string, clinicId: number, patientRef: string, threadId: number) {
+  return request<{ messages: PatientConversationMessage[] }>(patientPath(patientRef, `conversations/${threadId}/messages`), { headers: { 'X-Tenant-Id': String(clinicId) } }, token);
+}
+
+export async function sendPatientMessage(token: string, clinicId: number, patientRef: string, threadId: number, body: string, idempotencyKey: string) {
+  return request<{ message: PatientConversationMessage }>(patientPath(patientRef, `conversations/${threadId}/messages`), {
+    method: 'POST', headers: { 'X-Tenant-Id': String(clinicId) }, body: JSON.stringify({ body: body.trim(), idempotency_key: idempotencyKey }),
   }, token);
 }
